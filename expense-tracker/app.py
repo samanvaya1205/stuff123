@@ -1,6 +1,10 @@
-from flask import Flask, render_template
+from flask import Flask, render_template, request, session, redirect, url_for
+from werkzeug.security import generate_password_hash
+from sqlite3 import IntegrityError
+from database.db import get_db
 
 app = Flask(__name__)
+app.secret_key = "dev-secret-change-in-production"
 
 
 # ------------------------------------------------------------------ #
@@ -12,9 +16,39 @@ def landing():
     return render_template("landing.html")
 
 
-@app.route("/register")
+@app.route("/register", methods=["GET", "POST"])
 def register():
-    return render_template("register.html")
+    if request.method == "GET":
+        return render_template("register.html")
+
+    name     = request.form.get("name", "").strip()
+    email    = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+
+    if not name or not email or not password:
+        return render_template("register.html", error="All fields are required.")
+
+    if len(password) < 8:
+        return render_template("register.html", error="Password must be at least 8 characters.")
+
+    password_hash = generate_password_hash(password)
+
+    try:
+        db = get_db()
+        cursor = db.execute(
+            "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
+            (name, email, password_hash),
+        )
+        db.commit()
+        user_id = cursor.lastrowid
+    except IntegrityError:
+        return render_template("register.html", error="An account with that email already exists.")
+    finally:
+        db.close()
+
+    session["user_id"]   = user_id
+    session["user_name"] = name
+    return redirect(url_for("landing"))
 
 
 @app.route("/login")
